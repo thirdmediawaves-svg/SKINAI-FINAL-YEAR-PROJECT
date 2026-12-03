@@ -1,4 +1,5 @@
-"""Administrator features (UC-09 ingredient KB, UC-10 users). Every route requires the admin role."""
+"""Administrator features (UC-09 ingredient KB, UC-10 users, UC-11 feedback and model report).
+Every route requires the admin role (FR-20, FR-21)."""
 import json
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -33,6 +34,8 @@ def stats(admin: dict = Depends(require_admin)):
             "routines": count("routines"),
             "messages": count("contact_messages", "WHERE is_read = 0"),
             "subscribers": count("subscribers"),
+            "feedback": count("feedback"),
+            "avg_rating": (db.execute("SELECT AVG(rating) AS a FROM feedback").fetchone()["a"] or 0),
         }
 
 
@@ -138,3 +141,44 @@ def delete_message(message_id: int, admin: dict = Depends(require_admin)):
 def list_subscribers(admin: dict = Depends(require_admin)):
     with get_db() as db:
         return [row_to_dict(r) for r in db.execute("SELECT * FROM subscribers ORDER BY id DESC").fetchall()]
+
+
+# ---------------- UC-11 feedback (FR-21) ----------------
+@router.get("/feedback")
+def list_feedback(admin: dict = Depends(require_admin)):
+    with get_db() as db:
+        rows = [row_to_dict(r) for r in db.execute(
+            """SELECT f.id, f.rating, f.comment, f.created_at, f.routine_id, u.name AS user_name, u.email
+               FROM feedback f JOIN users u ON u.id = f.user_id ORDER BY f.id DESC LIMIT 200""").fetchall()]
+        dist = {str(i): 0 for i in range(1, 6)}
+        for r in db.execute("SELECT rating, COUNT(*) AS n FROM feedback GROUP BY rating").fetchall():
+            dist[str(r["rating"])] = r["n"]
+    avg = round(sum(int(k) * v for k, v in dist.items()) / max(1, sum(dist.values())), 2)
+    return {"feedback": rows, "distribution": dist, "average": avg, "count": sum(dist.values())}
+
+
+# ---------------- UC-11 model accuracy report (FR-21, NFR-02, NFR-03) ----------------
+@router.get("/model-report")
+def model_report(admin: dict = Depends(require_admin)):
+    """Accuracy of the skin-type model on the held-out test set, overall and per Fitzpatrick type,
+    plus live usage figures from the database."""
+    from ..services.model_report import report
+    with get_db() as db:
+        usage = {
+            "analyses": db.execute("SELECT COUNT(*) AS n FROM analyses").fetchone()["n"],
+            "with_photo": db.execute("SELECT COUNT(*) AS n FROM analyses WHERE photo_path IS NOT NULL").fetchone()["n"],
+            "skin_types": {r["skin_type"]: r["n"] for r in db.execute(
+                "SELECT skin_type, COUNT(*) AS n FROM analyses GROUP BY skin_type").fetchall()},
+        }
+    return {**report(), "usage": usage}
+
+
+# ---------------- FR-03 reset links waiting for hand-over (no email service configured) ----------------
+@router.get("/reset-links")
+def reset_links(admin: dict = Depends(require_admin)):
+    with get_db() as db:
+        rows = [row_to_dict(r) for r in db.execute(
+            """SELECT p.id, p.handover AS link, p.expires_at, p.created_at, u.name, u.email FROM password_resets p
+               JOIN users u ON u.id = p.user_id WHERE p.used = 0 AND p.handover IS NOT NULL AND p.expires_at > ?
+               ORDER BY p.id DESC""", (now_iso(),)).fetchall()]
+    return {"links": rows}

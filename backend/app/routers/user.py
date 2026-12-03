@@ -1,4 +1,5 @@
-"""User features: UC-03 questionnaire, UC-04 selfie analysis, UC-05 routine, UC-06 history, UC-07 photos."""
+"""User features: UC-03 questionnaire, UC-04 selfie analysis, UC-05 routine, UC-06 history, UC-07 photos,
+FR-17 progress comparison, FR-18 profile, FR-19 feedback."""
 import json
 import uuid
 
@@ -7,10 +8,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from ..config import ALLOWED_IMAGE_TYPES, MAX_IMAGE_MB, UPLOAD_DIR
 from ..database import get_db, now_iso, row_to_dict
-from ..schemas import QuestionnaireIn
-from ..security import get_current_user
+from ..schemas import FeedbackIn, PasswordChangeIn, ProfileIn, QuestionnaireIn
+from ..security import get_current_user, hash_password, verify_password
 from ..seed_data import ALLERGY_OPTIONS
-from ..services import image_quality, recommender, skin_analysis
+from ..services import explainer, image_quality, recommender, skin_analysis
 
 router = APIRouter(prefix="/api", tags=["user"])
 
@@ -95,7 +96,7 @@ def generate_routine(user: dict = Depends(get_current_user)):
         if not answers or not latest:
             raise HTTPException(status_code=400, detail="Complete the questionnaire and a skin analysis first.")
         ingredients = [row_to_dict(r) for r in db.execute("SELECT * FROM ingredients").fetchall()]
-        routine = recommender.build_routine(latest["details"], answers, ingredients)
+        routine = explainer.add_explanations(recommender.build_routine(latest["details"], answers, ingredients))
         routine_id = db.insert("INSERT INTO routines (user_id, analysis_id, routine, created_at) VALUES (?, ?, ?, ?)",
                                (user["id"], latest["id"], json.dumps(routine), now_iso()))
     return {"routine_id": routine_id, "routine": routine}
@@ -111,9 +112,76 @@ def history(user: dict = Depends(get_current_user)):
         routines = [row_to_dict(r) for r in db.execute(
             "SELECT id, analysis_id, routine, created_at FROM routines WHERE user_id = ? ORDER BY id DESC",
             (user["id"],)).fetchall()]
+        ratings = {r["routine_id"]: r["rating"] for r in db.execute(
+            "SELECT routine_id, rating FROM feedback WHERE user_id = ?", (user["id"],)).fetchall()}
     for a in analyses:
         a["has_photo"] = bool(a.pop("photo_path"))
+    for r in routines:
+        r["rating"] = ratings.get(r["id"])
     return {"analyses": analyses, "routines": routines}
+
+
+# ---------------- FR-17 compare two analyses (progress over time) ----------------
+@router.get("/history/compare")
+def compare(first: int, second: int, user: dict = Depends(get_current_user)):
+    """Side-by-side comparison of two saved analyses: skin type, each concern's confidence and the change."""
+    with get_db() as db:
+        rows = {}
+        for aid in (first, second):
+            row = row_to_dict(db.execute("SELECT id, skin_type, concerns, details, photo_path, created_at FROM analyses "
+                                         "WHERE id = ? AND user_id = ?", (aid, user["id"])).fetchone())
+            if not row:
+                raise HTTPException(status_code=404, detail="Analysis not found.")
+            rows[aid] = row
+    a, b = rows[first], rows[second]
+    if a["created_at"] > b["created_at"]:                       # always show the older one first
+        a, b = b, a
+    names = sorted(set(a["concerns"]) | set(b["concerns"]))
+    concerns = []
+    for n in names:
+        before = a["concerns"].get(n, {}).get("confidence", 0)
+        after = b["concerns"].get(n, {}).get("confidence", 0)
+        concerns.append({"concern": n, "before": before, "after": after, "change": round(after - before, 2)})
+    improved = sum(1 for c in concerns if c["change"] < -0.05)
+    worse = sum(1 for c in concerns if c["change"] > 0.05)
+    summary = ("Your skin looks better in the newer analysis." if improved > worse else
+               "Some concerns are stronger in the newer analysis; keep the routine consistent and re-check in 4 weeks."
+               if worse > improved else "No clear change between the two analyses.")
+    return {
+        "before": {"id": a["id"], "skin_type": a["skin_type"], "created_at": a["created_at"], "has_photo": bool(a["photo_path"])},
+        "after": {"id": b["id"], "skin_type": b["skin_type"], "created_at": b["created_at"], "has_photo": bool(b["photo_path"])},
+        "concerns": concerns, "summary": summary,
+    }
+
+
+# ---------------- FR-19 feedback and rating ----------------
+@router.post("/feedback", status_code=201)
+def give_feedback(body: FeedbackIn, user: dict = Depends(get_current_user)):
+    with get_db() as db:
+        if not db.execute("SELECT 1 FROM routines WHERE id = ? AND user_id = ?", (body.routine_id, user["id"])).fetchone():
+            raise HTTPException(status_code=404, detail="Routine not found.")
+        db.execute("DELETE FROM feedback WHERE routine_id = ? AND user_id = ?", (body.routine_id, user["id"]))
+        db.execute("INSERT INTO feedback (user_id, routine_id, rating, comment, created_at) VALUES (?, ?, ?, ?, ?)",
+                   (user["id"], body.routine_id, body.rating, body.comment.strip(), now_iso()))
+    return {"message": "Thank you for your feedback.", "rating": body.rating}
+
+
+# ---------------- FR-18 edit profile / change password ----------------
+@router.put("/profile")
+def update_profile(body: ProfileIn, user: dict = Depends(get_current_user)):
+    with get_db() as db:
+        db.execute("UPDATE users SET name = ? WHERE id = ?", (body.name.strip(), user["id"]))
+    return {"message": "Profile updated.", "user": {**user, "name": body.name.strip()}}
+
+
+@router.put("/password")
+def change_password(body: PasswordChangeIn, user: dict = Depends(get_current_user)):
+    with get_db() as db:
+        row = db.execute("SELECT password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not verify_password(body.current_password, row["password_hash"]):
+            raise HTTPException(status_code=400, detail="Current password is wrong.")
+        db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(body.new_password), user["id"]))
+    return {"message": "Password changed."}
 
 
 # ---------------- UC-07 delete my photos ----------------
@@ -138,7 +206,7 @@ def delete_account(user: dict = Depends(get_current_user)):
                           (user["id"],)).fetchall()
         for r in rows:
             (UPLOAD_DIR / r["photo_path"]).unlink(missing_ok=True)
-        for table in ("routines", "analyses", "questionnaires"):        # child rows first (foreign keys)
+        for table in ("feedback", "password_resets", "routines", "analyses", "questionnaires"):  # child rows first
             db.execute(f"DELETE FROM {table} WHERE user_id = ?", (user["id"],))
         db.execute("DELETE FROM users WHERE id = ?", (user["id"],))
     return {"message": "Your account and all your data have been deleted."}
