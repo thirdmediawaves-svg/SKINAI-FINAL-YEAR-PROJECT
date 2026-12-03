@@ -411,3 +411,22 @@ td.actions { white-space: nowrap; }
   .fl, .spin, .marq-track, .bubbles i, .pop { animation: none !important; }
   html { scroll-behavior: auto; }
 }
+
+/* ---- feedback, comparison, account (FR-17, FR-18, FR-19) ---- */
+.rating { margin-top: 18px; padding: 14px 18px; border: 2px solid var(--ink); border-radius: 18px; background: var(--yellow); }
+.rating h3 { margin: 0 0 6px; }
+.stars { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.stars button { border: 0; background: none; font-size: 30px; line-height: 1; color: #c9c3b0; cursor: pointer; padding: 0 2px; transition: transform .12s; }
+.stars button.on { color: var(--coral); } .stars button:hover { transform: scale(1.18); }
+.stars .muted { margin-left: 8px; font-weight: 700; }
+.rating textarea { width: 100%; margin: 10px 0 4px; padding: 10px 12px; border: 2px solid var(--ink); border-radius: 12px; font: 15px var(--body); resize: vertical; }
+.hist.pickable { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.hist.pickable input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--cobalt); }
+.hist.picked { background: var(--sky); margin: 0 -10px; padding-left: 10px; padding-right: 10px; border-radius: 12px; }
+.block { display: block; }
+td.good { color: var(--green); font-weight: 700; } td.bad { color: var(--coral); font-weight: 700; }
+.field { display: block; margin: 0 0 14px; font-weight: 700; }
+.field input { display: block; width: 100%; margin-top: 6px; padding: 11px 14px; border: 2px solid var(--ink); border-radius: 12px; font: 16px var(--body); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+pre.mono { white-space: pre-wrap; background: var(--tile); border: 2px solid var(--ink); border-radius: 12px; padding: 10px 12px; }
+input.mono { flex: 1; min-width: 0; padding: 8px 10px; border: 2px solid var(--ink); border-radius: 10px; }
