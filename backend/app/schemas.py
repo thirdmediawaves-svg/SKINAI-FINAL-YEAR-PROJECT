@@ -115,3 +115,52 @@ class DemoIn(BaseModel):
     sensitive: bool = False
     pregnant: bool = False
     budget: Literal["low", "medium", "high"] = "medium"
+
+
+def _strong(v: str) -> str:
+    if not any(ch.isdigit() for ch in v) or not any(ch.isalpha() for ch in v):
+        raise ValueError("Password needs at least one letter and one number.")
+    return v
+
+
+class FeedbackIn(BaseModel):
+    """FR-19: rate a routine from 1 to 5 with an optional comment."""
+    routine_id: int
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=500)
+
+
+class ProfileIn(BaseModel):
+    """FR-18: edit the profile (name)."""
+    name: str = Field(min_length=2, max_length=60)
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("new_password")
+    @classmethod
+    def strong_password(cls, v: str) -> str:
+        return _strong(v)
+
+
+class ForgotIn(BaseModel):
+    """FR-03 step 1: ask for a reset link."""
+    email: str = Field(min_length=5, max_length=120)
+
+    @field_validator("email")
+    @classmethod
+    def email_format(cls, v: str) -> str:
+        return _clean_email(v)
+
+
+class ResetIn(BaseModel):
+    """FR-03 step 2: set a new password with the token from the link."""
+    token: str = Field(min_length=20, max_length=120)
+    password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("password")
+    @classmethod
+    def strong_password(cls, v: str) -> str:
+        return _strong(v)

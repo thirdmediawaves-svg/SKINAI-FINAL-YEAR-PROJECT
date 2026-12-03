@@ -5,8 +5,8 @@ PostgreSQL is the project database (as in the proposal and SRS). Set DATABASE_UR
 If DATABASE_URL is not set, the app falls back to a local SQLite file so it can be demonstrated
 on any laptop without installing a database server. The same SQL runs on both.
 
-Tables follow the SRS data needs: users (with role), questionnaire answers, skin analyses,
-routines, the ingredient knowledge base and an admin change log.
+Tables follow the SRS data needs: users (with role), questionnaire answers, skin analyses, routines,
+feedback, password resets, the ingredient knowledge base, an admin change log, contact messages and subscribers.
 """
 import json
 import sqlite3
@@ -82,6 +82,24 @@ CREATE TABLE IF NOT EXISTS subscribers (
     id         {pk},
     email      TEXT NOT NULL UNIQUE,
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feedback (
+    id          {pk},
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    routine_id  INTEGER NOT NULL REFERENCES routines(id) ON DELETE CASCADE,
+    rating      INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment     TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS password_resets (
+    id          {pk},
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash  TEXT NOT NULL UNIQUE,
+    expires_at  TEXT NOT NULL,
+    used        INTEGER NOT NULL DEFAULT 0,
+    delivered   TEXT NOT NULL DEFAULT 'pending',
+    handover    TEXT,
+    created_at  TEXT NOT NULL
 )
 """
 SCHEMA = _TABLES.format(pk="SERIAL PRIMARY KEY" if IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT")

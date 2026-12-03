@@ -133,3 +133,28 @@ INGREDIENTS = [
      "concerns": ["oiliness", "pigmentation", "general"], "skin_types": ["oily", "combination", "normal"],
      "allergy_tags": [], "conflicts": [], "time_of_day": "AM", "strength": "gentle"},
 ]
+
+
+# Sample questionnaire profiles used by the engine self-test on the admin "Model report" page and by
+# the automated tests. They cover every skin type, every concern level and every allergy tag.
+def _profile(skin_feel, breakouts, dry_patches, dark_spots, allergies=(), sensitive=False, pregnant=False,
+             budget="medium", climate="hot_humid"):
+    return {"answers": {"skin_feel": skin_feel, "breakouts": breakouts, "dry_patches": dry_patches,
+                        "dark_spots": dark_spots, "sensitive": sensitive, "allergies": list(allergies),
+                        "pregnant": pregnant, "climate": climate, "sun_exposure": "medium", "budget": budget}}
+
+
+SAMPLE_PROFILES = [
+    _profile("oily_all_over", "often", "never", "some"),
+    _profile("oily_all_over", "often", "never", "none", allergies=["salicylates", "benzoyl_peroxide"]),
+    _profile("oily_tzone", "sometimes", "sometimes", "some", allergies=["fragrance"]),
+    _profile("oily_tzone", "never", "never", "many", sensitive=True),
+    _profile("tight_dry", "never", "often", "none"),
+    _profile("tight_dry", "sometimes", "often", "some", allergies=["lanolin", "nut_oils"], sensitive=True),
+    _profile("tight_dry", "never", "often", "many", pregnant=True),
+    _profile("comfortable", "never", "never", "none"),
+    _profile("comfortable", "sometimes", "sometimes", "some", budget="low"),
+    _profile("comfortable", "often", "never", "many", allergies=["essential_oils", "alcohol", "sulfates"]),
+    _profile("oily_all_over", "often", "sometimes", "many", pregnant=True, allergies=list(ALLERGY_OPTIONS)),
+    _profile("oily_tzone", "often", "never", "none", budget="high", climate="cold"),
+]

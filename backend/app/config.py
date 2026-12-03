@@ -36,3 +36,22 @@ DEFAULT_ADMIN_PASSWORD = os.getenv("SKINCARE_ADMIN_PASSWORD", "Admin@123")
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png"}
 MAX_IMAGE_MB = 8
 MODEL_INPUT_SIZE = 224          # MobileNetV2 / EfficientNet input size
+
+# Public address of the website, used in password-reset links (FR-03). Render sets RENDER_EXTERNAL_URL itself.
+PUBLIC_URL = (os.getenv("SKINCARE_PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "http://127.0.0.1:8000").rstrip("/")
+
+# Optional email settings for password-reset mails (FR-03). If SMTP_HOST is empty, no email is sent and the
+# administrator can hand the reset link to the user from the admin dashboard instead.
+SMTP_HOST = os.getenv("SKINCARE_SMTP_HOST", "")
+SMTP_PORT = int(os.getenv("SKINCARE_SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SKINCARE_SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("SKINCARE_SMTP_PASSWORD", "")
+SMTP_FROM = os.getenv("SKINCARE_SMTP_FROM", SMTP_USER or "noreply@skinai.local")
+RESET_TOKEN_HOURS = 2
+
+# Optional large language model for routine explanations (FR-15). Leave the key empty and the system uses its
+# built-in template explanations (NFR-08: the routine must still appear when the LLM is unavailable).
+LLM_API_KEY = os.getenv("SKINCARE_LLM_API_KEY", "")
+LLM_BASE_URL = os.getenv("SKINCARE_LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+LLM_MODEL = os.getenv("SKINCARE_LLM_MODEL", "gpt-4o-mini")
+LLM_TIMEOUT_SECONDS = 8
