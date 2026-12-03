@@ -114,7 +114,8 @@ skinai-website/
 │       ├── pages/                   Home, HowItWorks, Features, Ingredients, Guide, Pricing, About, Help (FAQ + Contact),
 │       │                            Privacy, Auth, UserDashboard, AdminDashboard
 │       └── styles.css               the whole design
-└── ml/train_skin_model.py           CNN training: MobileNetV2 transfer learning + report.json
+├── ml/train_skin_model.py           CNN training: MobileNetV2 transfer learning + report.json
+└── tests/                           API, photo and browser test scripts (see tests/README.md)
 ```
 
 ---
