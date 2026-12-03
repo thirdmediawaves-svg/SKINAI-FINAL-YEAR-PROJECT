@@ -1,7 +1,7 @@
-// Administrator side: UC-09 ingredient knowledge base, UC-10 users, change log.
+// Administrator side: UC-09 ingredient knowledge base, UC-10 users, UC-11 feedback + model report, reset links, change log.
 import { useEffect, useState } from "react";
 import { api } from "../api.js";
-import { Alert, Button, Card, formatDate } from "../components/ui.jsx";
+import { Alert, Bar, Button, Card, LABELS, formatDate } from "../components/ui.jsx";
 
 const CONCERNS = ["acne", "dryness", "pigmentation", "oiliness", "sensitivity", "general"];
 const SKIN_TYPES = ["oily", "dry", "normal", "combination"];
@@ -21,18 +21,21 @@ export default function AdminDashboard() {
       </div>
       {stats && (
         <div className="stats">
-          {[["Users", stats.users], ["Ingredients", stats.ingredients], ["Analyses", stats.analyses], ["Routines", stats.routines], ["Unread messages", stats.messages], ["Subscribers", stats.subscribers]].map(([k, v]) => (
+          {[["Users", stats.users], ["Ingredients", stats.ingredients], ["Analyses", stats.analyses], ["Routines", stats.routines], ["Feedback", stats.feedback], ["Avg rating", stats.feedback ? `${Number(stats.avg_rating).toFixed(1)} ★` : "–"], ["Unread messages", stats.messages], ["Subscribers", stats.subscribers]].map(([k, v]) => (
             <div key={k} className="stat"><span>{v}</span>{k}</div>
           ))}
         </div>
       )}
       <nav className="steps">
-        {[["ingredients", "Ingredient knowledge base"], ["users", "Users"], ["messages", "Messages"], ["subscribers", "Newsletter"], ["log", "Change log"]].map(([k, l]) => (
+        {[["ingredients", "Ingredient knowledge base"], ["users", "Users"], ["feedback", "Feedback"], ["report", "Model report"], ["resets", "Password resets"], ["messages", "Messages"], ["subscribers", "Newsletter"], ["log", "Change log"]].map(([k, l]) => (
           <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{l}</button>
         ))}
       </nav>
       {tab === "ingredients" && <Ingredients onChange={refreshStats} />}
       {tab === "users" && <Users />}
+      {tab === "feedback" && <Feedback />}
+      {tab === "report" && <ModelReport />}
+      {tab === "resets" && <ResetLinks />}
       {tab === "messages" && <Messages onChange={refreshStats} />}
       {tab === "subscribers" && <Subscribers />}
       {tab === "log" && <ChangeLog />}
@@ -229,6 +232,98 @@ function Subscribers() {
           <tbody>{rows.map((r, i) => <tr key={r.id}><td>{i + 1}</td><td>{r.email}</td><td>{formatDate(r.created_at)}</td></tr>)}</tbody>
         </table></div>
       )}
+    </Card>
+  );
+}
+
+
+// ---------------- UC-11 feedback (FR-21) ----------------
+function Feedback() {
+  const [data, setData] = useState(null);
+  useEffect(() => { api("/api/admin/feedback").then(setData); }, []);
+  if (!data) return <Card title="Feedback"><div className="empty">Loading...</div></Card>;
+  return (
+    <div className="grid2">
+      <Card title="Rating summary" subtitle={data.count ? `${data.count} rating(s), average ${data.average} out of 5` : "No ratings yet"}>
+        {[5, 4, 3, 2, 1].map((n) => <Bar key={n} label={`${"★".repeat(n)}`} value={data.count ? data.distribution[n] / data.count : 0} accent={n >= 4} />)}
+        <p className="tiny muted">Ratings come from the "Was this routine helpful?" box under every generated routine.</p>
+      </Card>
+      <Card title="Latest feedback" subtitle="Newest first">
+        {data.feedback.length === 0 && <div className="empty">No feedback yet</div>}
+        {data.feedback.map((f) => (
+          <div key={f.id} className="hist">
+            <b>{"★".repeat(f.rating)}{"☆".repeat(5 - f.rating)}</b> {f.comment || <span className="muted">(no comment)</span>}
+            <div className="tiny muted">{f.user_name} &lt;{f.email}&gt; · routine #{f.routine_id} · {formatDate(f.created_at)}</div>
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+}
+
+// ---------------- UC-11 model accuracy report (FR-21, NFR-02, NFR-03) ----------------
+function ModelReport() {
+  const [r, setR] = useState(null);
+  useEffect(() => { api("/api/admin/model-report").then(setR); }, []);
+  if (!r) return <Card title="Model report"><div className="empty">Running the engine self-test...</div></Card>;
+  const c = r.engine.checks, kb = r.engine.knowledge_base, cnn = r.cnn;
+  const rows = [["Allergy rule violations", c.allergy_violations], ["Conflict rule violations", c.conflict_violations], ["Routines without a cleanser", c.missing_cleanser], ["Morning routines without sunscreen", c.missing_sunscreen], ["Wrong step order", c.order_errors]];
+  return (
+    <>
+      <div className="grid2">
+        <Card title="Skin-type CNN (MobileNetV2)" subtitle={cnn.status === "trained" ? `Test accuracy ${Math.round(cnn.accuracy * 100)}% on ${cnn.test_images} images (target ${Math.round(cnn.target * 100)}%)` : "Not trained yet"}>
+          {cnn.status === "trained" ? (
+            <>
+              <Bar label="Overall accuracy" value={cnn.accuracy} accent={cnn.accuracy >= cnn.target} />
+              <h3>Fairness: accuracy per Fitzpatrick type</h3>
+              {Object.keys(cnn.per_fitzpatrick).length === 0 && <p className="muted">Add ml/data/skin_type/fitzpatrick.csv and retrain to see this breakdown.</p>}
+              {Object.entries(cnn.per_fitzpatrick).map(([t, v]) => <Bar key={t} label={`Type ${t} (n=${v.n})`} value={v.accuracy} accent={v.accuracy >= cnn.target} />)}
+              <pre className="mono">{cnn.classification_report}</pre>
+            </>
+          ) : (
+            <>
+              <Alert kind="warn">{cnn.note}</Alert>
+              <p className="muted">Classes: {cnn.classes.map((k) => LABELS[k]).join(", ")} · target accuracy {Math.round(cnn.target * 100)}% (NFR-02) · fairness report per Fitzpatrick type I–VI (NFR-03).</p>
+            </>
+          )}
+        </Card>
+        <Card title="Recommendation engine self-test" subtitle={`${c.profiles} sample profiles run just now · ${c.avg_engine_ms} ms average per routine`}>
+          <Alert kind={c.passed ? "success" : "error"}>{c.passed ? "All safety rules hold on every sample profile." : "A safety rule failed. Check the knowledge base."}</Alert>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Check</th><th>Failures</th><th>Result</th></tr></thead>
+            <tbody>{rows.map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td><td className={v === 0 ? "good" : "bad"}>{v === 0 ? "pass" : "FAIL"}</td></tr>)}</tbody>
+          </table></div>
+          <h3>Knowledge base</h3>
+          <p className="muted">{kb.ingredients} ingredients ({kb.active} actives) · {kb.conflict_pairs} conflict rules · steps: {kb.categories.join(", ")} · concerns covered: {kb.concerns_covered.join(", ")}</p>
+        </Card>
+      </div>
+      <Card title="Live usage" subtitle={`${r.usage.analyses} analyses so far, ${r.usage.with_photo} with a photo`}>
+        {Object.keys(r.usage.skin_types).length === 0 && <div className="empty">No analyses yet</div>}
+        {Object.entries(r.usage.skin_types).map(([k, n]) => <Bar key={k} label={LABELS[k] || k} value={n / Math.max(1, r.usage.analyses)} />)}
+      </Card>
+    </>
+  );
+}
+
+// ---------------- FR-03: reset links waiting for hand-over (no email service configured) ----------------
+function ResetLinks() {
+  const [rows, setRows] = useState([]);
+  const [copied, setCopied] = useState(0);
+  const load = () => api("/api/admin/reset-links").then((r) => setRows(r.links));
+  useEffect(() => { load(); }, []);
+  async function copy(l) {
+    try { await navigator.clipboard.writeText(l.link); setCopied(l.id); setTimeout(() => setCopied(0), 1500); } catch { window.prompt("Copy this link:", l.link); }
+  }
+  return (
+    <Card title="Password reset requests" subtitle="When no email service is configured, hand the link to the user yourself (valid 2 hours, single use)." actions={<Button variant="ghost" onClick={load}>Refresh</Button>}>
+      {rows.length === 0 && <div className="empty">No open reset requests</div>}
+      {rows.map((l) => (
+        <div key={l.id} className="hist">
+          <b>{l.name}</b> <span className="muted">&lt;{l.email}&gt;</span>
+          <div className="tiny muted">Requested {formatDate(l.created_at)} · expires {formatDate(l.expires_at)}</div>
+          <div className="row-actions"><input className="mono" readOnly value={l.link} onFocus={(e) => e.target.select()} /><Button variant="ghost" onClick={() => copy(l)}>{copied === l.id ? "Copied" : "Copy link"}</Button></div>
+        </div>
+      ))}
     </Card>
   );
 }

@@ -1,4 +1,5 @@
-// User side: UC-03 questionnaire, UC-04 selfie analysis, UC-05 routine, UC-06 history, UC-07 privacy.
+// User side: UC-03 questionnaire, UC-04 selfie analysis, UC-05 routine, UC-06 history + progress comparison,
+// UC-07 privacy, UC-08 feedback, account settings (FR-18).
 import { useEffect, useState } from "react";
 import { api, session } from "../api.js";
 import { navigate } from "../router.jsx";
@@ -8,7 +9,8 @@ const STEPS = [
   ["questionnaire", "1. Questionnaire"],
   ["analysis", "2. Skin analysis"],
   ["routine", "3. My routine"],
-  ["history", "History"],
+  ["history", "History & progress"],
+  ["account", "Account"],
   ["privacy", "Privacy"],
 ];
 
@@ -47,6 +49,7 @@ export default function UserDashboard({ user }) {
       {tab === "analysis" && <Analysis hasAnswers={!!answers} onDone={(p) => setProfile(p)} goRoutine={() => setTab("routine")} goQuestionnaire={() => setTab("questionnaire")} />}
       {tab === "routine" && <Routine profile={profile} />}
       {tab === "history" && <History />}
+      {tab === "account" && <Account user={user} />}
       {tab === "privacy" && <Privacy />}
     </div>
   );
@@ -217,14 +220,49 @@ function RoutineColumn({ title, steps }) {
   );
 }
 
+// ---------------- UC-08 feedback (FR-19) ----------------
+export function Rating({ routineId, initial, onRated }) {
+  const [rating, setRating] = useState(initial || 0);
+  const [hover, setHover] = useState(0);
+  const [comment, setComment] = useState("");
+  const [done, setDone] = useState(!!initial);
+  const [error, setError] = useState("");
+  async function send() {
+    if (!rating) { setError("Choose a number of stars first."); return; }
+    setError("");
+    try { await api("/api/feedback", { method: "POST", body: { routine_id: routineId, rating, comment } }); setDone(true); onRated?.(rating); }
+    catch (e) { setError(e.message); }
+  }
+  return (
+    <div className="rating">
+      <h3>{done ? "Thanks for your feedback" : "Was this routine helpful?"}</h3>
+      <div className="stars" role="radiogroup" aria-label="Rate this routine">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} type="button" className={n <= (hover || rating) ? "on" : ""} aria-label={`${n} star${n > 1 ? "s" : ""}`}
+            onMouseEnter={() => setHover(n)} onMouseLeave={() => setHover(0)} onClick={() => { setRating(n); setDone(false); }}>★</button>
+        ))}
+        <span className="muted">{["", "Not useful", "Could be better", "Okay", "Helpful", "Excellent"][hover || rating]}</span>
+      </div>
+      {!done && (
+        <>
+          <textarea rows={2} maxLength={500} placeholder="Optional: what should be better?" value={comment} onChange={(e) => setComment(e.target.value)} />
+          <Alert kind="error">{error}</Alert>
+          <Button variant="ghost" onClick={send}>Send feedback</Button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Routine() {
   const [data, setData] = useState(null);
+  const [routineId, setRoutineId] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function generate() {
     setError(""); setBusy(true);
-    try { setData((await api("/api/routine", { method: "POST" })).routine); }
+    try { const r = await api("/api/routine", { method: "POST" }); setData(r.routine); setRoutineId(r.routine_id); }
     catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
@@ -248,37 +286,118 @@ function Routine() {
             </div>
           )}
           {data.notes.map((n) => <Alert key={n} kind="warn">{n}</Alert>)}
-          <p className="tiny muted">Explanations: {data.explanation_source}</p>
+          <p className="tiny muted">Explanations: {data.explanation_source}{data.explanation_note ? ` · ${data.explanation_note}` : ""}</p>
+          <Rating key={routineId} routineId={routineId} />
         </>
       )}
     </Card>
   );
 }
 
-// ---------------- UC-06 ----------------
+// ---------------- UC-06 history + FR-17 progress comparison ----------------
 function History() {
   const [h, setH] = useState(null);
-  useEffect(() => { api("/api/history").then(setH); }, []);
+  const [pick, setPick] = useState([]);
+  const [cmp, setCmp] = useState(null);
+  const [error, setError] = useState("");
+  const load = () => api("/api/history").then(setH);
+  useEffect(() => { load(); }, []);
+
+  function choose(id) {
+    setCmp(null);
+    setPick(pick.includes(id) ? pick.filter((x) => x !== id) : [...pick.slice(-1), id]);
+  }
+  async function compare() {
+    setError("");
+    try { setCmp(await api(`/api/history/compare?first=${pick[0]}&second=${pick[1]}`)); }
+    catch (e) { setError(e.message); }
+  }
+
   if (!h) return <Card title="History"><div className="empty">Loading...</div></Card>;
   return (
+    <>
+      <div className="grid2">
+        <Card title="Skin analyses" subtitle={h.analyses.length > 1 ? "Tick two analyses to compare your progress." : `${h.analyses.length} saved`}>
+          {h.analyses.length === 0 && <div className="empty">No analyses yet</div>}
+          {h.analyses.map((a) => (
+            <label key={a.id} className={`hist pickable ${pick.includes(a.id) ? "picked" : ""}`}>
+              {h.analyses.length > 1 && <input type="checkbox" checked={pick.includes(a.id)} onChange={() => choose(a.id)} />}
+              <span>
+                <b>{LABELS[a.skin_type]}</b> skin · {Object.entries(a.concerns).filter(([, v]) => v.detected).map(([k]) => LABELS[k]).join(", ") || "no major concerns"}
+                <span className="tiny muted block">{formatDate(a.created_at)} · {a.has_photo ? "with photo" : "no photo"}</span>
+              </span>
+            </label>
+          ))}
+          {h.analyses.length > 1 && <div className="row-actions"><Button disabled={pick.length !== 2} onClick={compare}>Compare the two selected</Button></div>}
+          <Alert kind="error">{error}</Alert>
+        </Card>
+        <Card title="Saved routines" subtitle={`${h.routines.length} saved`}>
+          {h.routines.length === 0 && <div className="empty">No routines yet</div>}
+          {h.routines.map((r) => (
+            <div key={r.id} className="hist">
+              <b>{r.routine.AM.length + r.routine.PM.length} steps</b> · {r.routine.targets.join(", ") || "general"}
+              <span className="tiny muted block">{formatDate(r.created_at)} · {r.rating ? `rated ${"★".repeat(r.rating)}` : "not rated yet"}</span>
+              {!r.rating && <Rating routineId={r.id} onRated={load} />}
+            </div>
+          ))}
+        </Card>
+      </div>
+      {cmp && (
+        <Card title="Progress comparison" subtitle={cmp.summary}>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Concern</th><th>{formatDate(cmp.before.created_at)}</th><th>{formatDate(cmp.after.created_at)}</th><th>Change</th></tr></thead>
+            <tbody>
+              <tr><td><b>Skin type</b></td><td>{LABELS[cmp.before.skin_type]}</td><td>{LABELS[cmp.after.skin_type]}</td><td>{cmp.before.skin_type === cmp.after.skin_type ? "same" : "changed"}</td></tr>
+              {cmp.concerns.map((c) => (
+                <tr key={c.concern}>
+                  <td>{LABELS[c.concern]}</td><td>{Math.round(c.before * 100)}%</td><td>{Math.round(c.after * 100)}%</td>
+                  <td className={c.change < -0.05 ? "good" : c.change > 0.05 ? "bad" : ""}>{c.change > 0 ? "+" : ""}{Math.round(c.change * 100)} pts {c.change < -0.05 ? "better" : c.change > 0.05 ? "worse" : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+          <p className="tiny muted">Lower confidence on a concern means it is less visible in the newer analysis.</p>
+        </Card>
+      )}
+    </>
+  );
+}
+
+// ---------------- FR-18 account settings ----------------
+function Account({ user }) {
+  const [name, setName] = useState(user.name);
+  const [pw, setPw] = useState({ current_password: "", new_password: "", confirm: "" });
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  async function saveName() {
+    setMsg(""); setError("");
+    try {
+      const r = await api("/api/profile", { method: "PUT", body: { name } });
+      session.save(session.token, r.user); setMsg(r.message);
+      window.dispatchEvent(new Event("session-updated"));
+    } catch (e) { setError(e.message); }
+  }
+  async function savePw() {
+    setMsg(""); setError("");
+    if (pw.new_password !== pw.confirm) { setError("The two new passwords do not match."); return; }
+    try {
+      const r = await api("/api/password", { method: "PUT", body: { current_password: pw.current_password, new_password: pw.new_password } });
+      setMsg(r.message); setPw({ current_password: "", new_password: "", confirm: "" });
+    } catch (e) { setError(e.message); }
+  }
+  return (
     <div className="grid2">
-      <Card title="Skin analyses" subtitle={`${h.analyses.length} saved`}>
-        {h.analyses.length === 0 && <div className="empty">No analyses yet</div>}
-        {h.analyses.map((a) => (
-          <div key={a.id} className="hist">
-            <b>{LABELS[a.skin_type]}</b> skin · {Object.entries(a.concerns).filter(([, v]) => v.detected).map(([k]) => LABELS[k]).join(", ") || "no major concerns"}
-            <div className="tiny muted">{formatDate(a.created_at)} · {a.has_photo ? "with photo" : "no photo"}</div>
-          </div>
-        ))}
+      <Card title="My profile" subtitle={user.email}>
+        <Alert kind="success">{msg}</Alert>
+        <Alert kind="error">{error}</Alert>
+        <label className="field">Display name<input value={name} onChange={(e) => setName(e.target.value)} minLength={2} maxLength={60} /></label>
+        <Button onClick={saveName} disabled={name.trim().length < 2 || name === user.name}>Save name</Button>
       </Card>
-      <Card title="Saved routines" subtitle={`${h.routines.length} saved`}>
-        {h.routines.length === 0 && <div className="empty">No routines yet</div>}
-        {h.routines.map((r) => (
-          <div key={r.id} className="hist">
-            <b>{r.routine.AM.length + r.routine.PM.length} steps</b> · {r.routine.targets.join(", ") || "general"}
-            <div className="tiny muted">{formatDate(r.created_at)}</div>
-          </div>
-        ))}
+      <Card title="Change password" subtitle="At least 8 characters with a letter and a number.">
+        <label className="field">Current password<input type="password" autoComplete="current-password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} /></label>
+        <label className="field">New password<input type="password" autoComplete="new-password" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} /></label>
+        <label className="field">Confirm new password<input type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></label>
+        <Button onClick={savePw} disabled={!pw.current_password || pw.new_password.length < 8}>Change password</Button>
       </Card>
     </div>
   );

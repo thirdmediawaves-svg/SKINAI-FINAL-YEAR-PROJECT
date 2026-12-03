@@ -181,9 +181,9 @@ export default function Features() {
       <Band c="mint">
         <Head title="What is built, and what is next" lead="We would rather show you an honest roadmap than a longer feature list." />
         <div className="trio">
-          {[["Working now", "yellow", ["Sign up and role-based login", "Questionnaire and photo quality check", "Rule-based routine engine", "Ingredient knowledge base", "User and admin dashboards"], "phone-routine"],
-            ["Next phase", "pink", ["CNN model trained with transfer learning", "Accuracy report on a labelled dataset", "AI-written explanations with guardrails"], "about-model"],
-            ["Later", "sky", ["Progress photos side by side", "Routine reminders", "Urdu language", "Feedback and ratings"], "price-premium"]].map(([t, c, items, pic], i) => (
+          {[["Working now", "yellow", ["Sign up, role-based login, password reset", "Questionnaire and photo quality check", "Rule-based routine engine with safety rules", "Progress comparison between analyses", "Ratings and feedback", "Admin: ingredients, users, feedback, model report"], "phone-routine"],
+            ["Ready, waiting for data", "pink", ["CNN training script (MobileNetV2 transfer learning)", "Accuracy and fairness report per Fitzpatrick type", "AI-reworded explanations: switched on with an API key"], "about-model"],
+            ["Later", "sky", ["Progress photos side by side", "Routine reminders", "Urdu language", "Native mobile app"], "price-premium"]].map(([t, c, items, pic], i) => (
             <article key={t} className="pcard">
               <Pic name={pic} ratio="r-land" alt="" />
               <div className="pcard-b"><span className={`sticker c-${c}`} style={{ alignSelf: "flex-start" }}>{t}</span><ul className="ticks">{items.map((x) => <li key={x}>{x}</li>)}</ul></div>

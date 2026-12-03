@@ -1,5 +1,5 @@
-// Log in (users and the administrator share it) and Sign up.
-import { useMemo, useState } from "react";
+// Log in (users and the administrator share it), Sign up, Forgot password and Reset password (FR-01, FR-02, FR-03).
+import { useEffect, useMemo, useState } from "react";
 import { LuEye, LuEyeOff, LuArrowRight, LuArrowLeft, LuCheck, LuShieldCheck } from "react-icons/lu";
 import { api, session } from "../api.js";
 import { Bubbles, Pic, Sticker } from "../components/kit.jsx";
@@ -57,9 +57,11 @@ export function LoginPage({ onLogin }) {
         <h1 className="h2">Log in</h1>
         <p className="grey">New here? <Link to="/register">Create a free account</Link></p>
         {registered && <div className="alert alert-success">Account created. You can log in now.</div>}
+        {queryParam("reset") && <div className="alert alert-success">Password changed. Log in with your new password.</div>}
         {error && <div className="alert alert-error">{error}</div>}
         <label htmlFor="l-email">Email<input id="l-email" type="email" autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
         <label htmlFor="l-pw">Password<Password id="l-pw" value={form.password} autoComplete="current-password" onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
+        <p className="small" style={{ marginTop: -6 }}><Link to="/forgot-password">Forgot your password?</Link></p>
         <button className="btn btn-blue btn-lg btn-block" disabled={busy}>{busy ? "Checking..." : <>Log in <LuArrowRight /></>}</button>
         <div className="box flat tight row mt-m" style={{ flexWrap: "nowrap", alignItems: "flex-start", background: "var(--tile)" }}>
           <LuShieldCheck style={{ flexShrink: 0, fontSize: 22, marginTop: 2 }} />
@@ -105,6 +107,80 @@ export function RegisterPage() {
         <label htmlFor="r-pw2">Confirm password<Password id="r-pw2" value={form.confirm} onChange={set("confirm")} autoComplete="new-password" minLength={8} /></label>
         <label className="agree" htmlFor="r-agree"><input id="r-agree" type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /><span>I agree to the <Link to="/privacy">privacy policy and terms</Link>, and I understand SkinAI gives cosmetic guidance, not medical advice.</span></label>
         <button className="btn btn-blue btn-lg btn-block" disabled={busy}>{busy ? "Creating..." : <>Create account <LuArrowRight /></>}</button>
+      </form>
+    </Shell>
+  );
+}
+
+
+// ---------------- FR-03 forgot / reset password ----------------
+export function ForgotPasswordPage() {
+  const [email, setEmail] = useState("");
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(e) {
+    e.preventDefault(); setError(""); setBusy(true);
+    try { setMsg((await api("/api/auth/forgot-password", { method: "POST", body: { email } })).message); }
+    catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+  return (
+    <Shell pic="auth-login" c="" title="Locked out? It happens."
+      stickers={[["link valid 2 hours", "yellow", -6, { right: "8%", top: "36%" }], ["one-time use", "pink", 5, { right: "14%", bottom: "20%" }]]}>
+      <form className="auth-form" onSubmit={submit}>
+        <h1 className="h2">Reset your password</h1>
+        <p className="grey">Enter the email of your account. We prepare a one-time reset link that is valid for 2 hours.</p>
+        {msg && <div className="alert alert-success">{msg}</div>}
+        {error && <div className="alert alert-error">{error}</div>}
+        <label htmlFor="f-email">Email<input id="f-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+        <button className="btn btn-blue btn-lg btn-block" disabled={busy || !!msg}>{busy ? "Sending..." : <>Send reset link <LuArrowRight /></>}</button>
+        <p className="small grey">No email arrived? Ask the administrator through the <Link to="/contact">contact page</Link>; the link is also shown on the admin dashboard.</p>
+        <p className="small"><Link to="/login">Back to log in</Link></p>
+      </form>
+    </Shell>
+  );
+}
+
+export function ResetPasswordPage() {
+  const token = queryParam("token") || "";
+  const [valid, setValid] = useState(null);
+  const [form, setForm] = useState({ password: "", confirm: "" });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const score = useMemo(() => RULES.filter(([, t]) => t(form.password)).length, [form.password]);
+  useEffect(() => {
+    if (!token) { setValid(false); return; }
+    api(`/api/auth/reset-password/check?token=${encodeURIComponent(token)}`).then((r) => setValid(r.valid)).catch(() => setValid(false));
+  }, [token]);
+  async function submit(e) {
+    e.preventDefault(); setError("");
+    if (form.password !== form.confirm) return setError("The two passwords do not match.");
+    setBusy(true);
+    try { await api("/api/auth/reset-password", { method: "POST", body: { token, password: form.password } }); navigate("/login?reset=1"); }
+    catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+  return (
+    <Shell pic="auth-register" c="c-pink" title="Choose a new password."
+      stickers={[["8+ characters", "yellow", -8, { right: "10%", top: "34%" }], ["a letter and a number", "white", 6, { right: "8%", bottom: "24%" }]]}>
+      <form className="auth-form" onSubmit={submit}>
+        <h1 className="h2">New password</h1>
+        {valid === null && <p className="grey">Checking your link...</p>}
+        {valid === false && (
+          <>
+            <div className="alert alert-error">This reset link is invalid, already used or older than 2 hours.</div>
+            <p><Link to="/forgot-password" className="btn btn-blue">Request a new link</Link></p>
+          </>
+        )}
+        {valid && (
+          <>
+            {error && <div className="alert alert-error">{error}</div>}
+            <label htmlFor="n-pw">New password<Password id="n-pw" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="new-password" minLength={8} /></label>
+            {form.password && <div className="strength"><div><i className={["", "s1", "s2x", "s3x", "s4"][score]} style={{ width: `${score * 25}%` }} /></div><span>{["", "Weak", "Fair", "Good", "Strong"][score]}</span></div>}
+            <ul className="rules">{RULES.map(([l, t]) => <li key={l} className={t(form.password) ? "ok" : ""}><LuCheck /> {l}</li>)}</ul>
+            <label htmlFor="n-pw2">Confirm new password<Password id="n-pw2" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} autoComplete="new-password" minLength={8} /></label>
+            <button className="btn btn-blue btn-lg btn-block" disabled={busy}>{busy ? "Saving..." : <>Save new password <LuArrowRight /></>}</button>
+          </>
+        )}
       </form>
     </Shell>
   );
