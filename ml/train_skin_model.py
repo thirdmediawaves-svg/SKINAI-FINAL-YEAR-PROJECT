@@ -11,6 +11,8 @@ Install:  pip install tensorflow scikit-learn
 Run:      python ml/train_skin_model.py
 Output:   ml/models/skin_type_mobilenetv2.keras  +  ml/models/report.txt
 """
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -82,7 +84,28 @@ def main():
     OUT.mkdir(exist_ok=True)
     model.save(OUT / "skin_type_mobilenetv2.keras")
     (OUT / "report.txt").write_text(report + "\nConfusion matrix:\n" + str(matrix))
-    # Fairness (NFR-03): repeat this evaluation per Fitzpatrick type once images are labelled I-VI.
+
+    # Fairness (NFR-03): accuracy per Fitzpatrick type. Optional file ml/data/skin_type/fitzpatrick.csv with
+    # one line per test image:  filename,type   (type = I..VI). Written to report.json, which the admin
+    # dashboard's "Model report" page reads (backend/app/services/model_report.py).
+    overall = float(np.mean(np.array(y_true) == np.array(y_pred)))
+    per_type = {}
+    labels_file = DATA / "fitzpatrick.csv"
+    if labels_file.exists():
+        fitz = dict(line.strip().split(",") for line in labels_file.read_text().splitlines() if "," in line)
+        files = test.file_paths if hasattr(test, "file_paths") else []
+        buckets = {}
+        for path, t, p in zip(files, y_true, y_pred):
+            ft = fitz.get(Path(path).name)
+            if ft:
+                buckets.setdefault(ft, []).append(t == p)
+        per_type = {k: {"n": len(v), "accuracy": round(float(np.mean(v)), 3)} for k, v in sorted(buckets.items())}
+    json.dump({
+        "trained": True, "model": "MobileNetV2 transfer learning", "classes": CLASSES,
+        "test_images": len(y_true), "accuracy": round(overall, 3), "target": 0.80,
+        "classification_report": report, "confusion_matrix": matrix.tolist(),
+        "per_fitzpatrick": per_type, "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }, open(OUT / "report.json", "w"), indent=2)
 
 
 if __name__ == "__main__":
