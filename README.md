@@ -114,7 +114,7 @@ skinai-website/
 │       ├── pages/                   Home, HowItWorks, Features, Ingredients, Guide, Pricing, About, Help (FAQ + Contact),
 │       │                            Privacy, Auth, UserDashboard, AdminDashboard
 │       └── styles.css               the whole design
-└── ml/train_skin_model.py           next phase: MobileNetV2 transfer learning
+└── ml/train_skin_model.py           CNN training: MobileNetV2 transfer learning + report.json
 ```
 
 ---
@@ -154,12 +154,12 @@ React web app (presentation) → FastAPI REST API (application) → PostgreSQL (
 4. **Face**: OpenCV's **Haar cascade** face detector, and the face must fill at least 6% of the photo.
 5. If everything passes, the face is cropped with a 15% margin and **resized to 224×224**, the input size MobileNetV2 needs.
 
-**Skin profile** (`skin_analysis.py`). In this prototype, 70% of the result comes from the questionnaire and 30% from three image measurements:
+**Skin profile** (`skin_analysis.py`). Until the CNN is trained on the collected dataset, 70% of the result comes from the questionnaire and 30% from three image measurements:
 - **shine**: bright, low-saturation pixels, a sign of oiliness
 - **redness**: high a* in LAB colour, a sign of acne or irritation
 - **tone unevenness**: spread of brightness, a sign of pigmentation
 
-A concern counts as "detected" at 50% or more. In the next phase the trained CNN replaces the image measurements inside `analyze()`, and nothing else in the system changes.
+A concern counts as "detected" at 50% or more. When `ml/train_skin_model.py` has produced the model, it replaces the image measurements inside `analyze()`, and nothing else in the system changes; its test accuracy and per-Fitzpatrick fairness figures appear on the admin "Model report" page.
 
 **Recommendation engine** (`recommender.py`):
 1. **Filter**: remove ingredients whose allergy tags match the user's allergies, and remove retinol if the user is pregnant. The removed items are shown to the user with the reason.
@@ -167,6 +167,11 @@ A concern counts as "detected" at 50% or more. In the next phase the trained CNN
 3. **Treat**: choose treatments for the detected concerns, strongest concern first. The budget sets the number of treatments (low 1, medium 2, high 3). Sensitive skin gets at most one strong active.
 4. **Conflicts**: never put two conflicting ingredients in the same routine (e.g. retinol with vitamin C, BHA or benzoyl peroxide), and never the same strong active twice.
 5. **Order and explain**: cleanse → treat → moisturize → protect, with a reason and safety tips for each step.
+6. **LLM rewording** (`explainer.py`): if `SKINCARE_LLM_API_KEY` is set, the explanations are reworded by the LLM in simpler language; the LLM never chooses ingredients. Without a key, or if the API fails, the template text is shown (NFR-08).
+
+**Other user features**: progress comparison of any two analyses (`GET /api/history/compare`), 1–5 star feedback on each routine (`POST /api/feedback`), profile name and password change, password reset by one-time link (`POST /api/auth/forgot-password` → link valid 2 hours; emailed when SMTP is configured, otherwise shown to the administrator on the "Password resets" page).
+
+**Administrator**: ingredient knowledge base, users, feedback with rating summary, model report (CNN accuracy + fairness per Fitzpatrick type once trained, plus a live self-test of the engine on 12 sample profiles), password-reset hand-over, contact messages, newsletter, change log.
 
 **Validation.** Pydantic rejects wrong input automatically: an unknown allergy, a weak password, or an ingredient with no concern returns **422** with a clear message.
 
@@ -183,7 +188,7 @@ A concern counts as "detected" at 50% or more. In the next phase the trained CNN
 | Security | bcrypt, JWT (PyJWT), role-based access | login, passwords, admin pages |
 | Image processing | **OpenCV**, NumPy | quality check, face crop, 224×224 |
 | AI model | **TensorFlow / Keras**, MobileNetV2 / EfficientNet (transfer learning) | skin type + concerns (training script in `ml/`) |
-| LLM | Google AI Studio / OpenRouter API | plain-language explanations (next phase) |
+| LLM | any OpenAI-compatible chat API (optional) | rewords the explanations; off by default |
 | Tools | VS Code, Google Colab / Jupyter, Postman, Git / GitHub, Figma | coding, training, API testing, version control, UI design |
 | Hosting | **GitHub** (code), **Render** (web service), **Neon** (cloud PostgreSQL) | live website |
 

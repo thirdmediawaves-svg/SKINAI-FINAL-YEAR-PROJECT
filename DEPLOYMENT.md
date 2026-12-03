@@ -74,6 +74,14 @@ You do **not** need to create any tables. SkinAI creates all tables, the admin a
 | `SKINCARE_ADMIN_PASSWORD` | a new strong admin password (instead of the demo `Admin@123`) |
 | `PYTHON_VERSION` | `3.11.9` |
 
+Optional variables (the site works without them):
+
+| Key | What it switches on |
+|---|---|
+| `SKINCARE_LLM_API_KEY` (+ `SKINCARE_LLM_BASE_URL`, `SKINCARE_LLM_MODEL`) | LLM rewording of the routine explanations (FR-15). Any OpenAI-compatible chat API works; default model `gpt-4o-mini`. Without a key the built-in explanations are shown. |
+| `SKINCARE_SMTP_HOST`, `SKINCARE_SMTP_PORT`, `SKINCARE_SMTP_USER`, `SKINCARE_SMTP_PASSWORD`, `SKINCARE_SMTP_FROM` | Emailing of password-reset links (FR-03). Without SMTP, the administrator hands the link to the user from the admin dashboard → **Password resets**. |
+| `SKINCARE_PUBLIC_URL` | The address used inside reset links. Render fills this automatically (`RENDER_EXTERNAL_URL`). |
+
 5. Click **Create Web Service**. The first build takes 3–6 minutes. Watch the log; it ends with `Uvicorn running on http://0.0.0.0:10000` and **Your service is live**.
 6. Open your link, e.g. `https://skinai.onrender.com`.
 
@@ -114,6 +122,20 @@ Then upload the `backend/app/static` folder together with your changes.
 - **Render Free sleeps** after 15 minutes without visitors. The next visit takes about 30–60 seconds to wake up. Open the site a minute before you present it to the panel.
 - **Uploaded selfies are temporary on Render Free** (the disk is reset when the service restarts or redeploys). Accounts, answers, analyses and routines are safe because they are stored in Neon. This is fine for a demo; a paid Render disk or cloud storage would be needed for a real product.
 - **Neon Free** pauses the database when idle and wakes it automatically on the next request.
+
+---
+
+## Where SkinAI is deployed right now (done on 2 December 2026)
+
+| Part | Where | Name |
+|---|---|---|
+| Code | GitHub | `thirdmediawaves-svg/SKINAI-FINAL-YEAR-PROJECT` (public) |
+| Website | Render, free web service, Singapore | `skinai-final-year-project` → https://skinai-final-year-project.onrender.com |
+| Database | Neon, free PostgreSQL, Singapore | project `SKINAI FINAL YEAR PROJECT`, database `neondb` |
+
+Admin login: `admin@skincare.local`. The password is the value of `SKINCARE_ADMIN_PASSWORD` on the Render service's **Environment** page (click the eye icon to show it, or the copy icon to copy it).
+
+A Render free database named `skinai-final-year-project-db` was created during setup and is **not used**. It expires by itself after 30 days; nothing depends on it.
 
 ---
 
