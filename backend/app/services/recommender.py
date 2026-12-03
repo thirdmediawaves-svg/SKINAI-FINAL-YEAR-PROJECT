@@ -4,8 +4,8 @@
 2. Apply safety rules (pregnancy -> no retinol; sensitive skin -> at most one strong active).
 3. Pick a cleanser, treatments for the detected concerns, a moisturizer and (AM) a sunscreen.
 4. Never put two conflicting ingredients in the same routine (AM or PM).
-5. Write a plain-language explanation for each step.
-   Prototype: template explanations. Next phase: the LLM rewrites these (FR-15) with guardrails.
+5. Write a plain-language explanation for each step (template text). services/explainer.py then asks the
+   LLM to reword the explanations when an API key is configured, and keeps the template text otherwise (FR-15).
 """
 from __future__ import annotations
 
@@ -142,5 +142,5 @@ def build_routine(profile: dict, answers: dict, ingredients: list[dict]) -> dict
         "PM": [explain(i) for i in pm],
         "excluded": excluded,
         "notes": notes,
-        "explanation_source": "template (LLM explanations are added in the next phase)",
+        "explanation_source": "rule-based template",
     }

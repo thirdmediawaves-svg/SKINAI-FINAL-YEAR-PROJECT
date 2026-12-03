@@ -1,9 +1,9 @@
 """Skin analysis (FR-09, FR-10, FR-11).
 
-PROTOTYPE VERSION (30% milestone)
----------------------------------
-The CNN (MobileNetV2 / EfficientNet with transfer learning) is trained in the next phase
-(see ml/train_skin_model.py). Until then this module produces the skin profile from:
+CURRENT VERSION
+---------------
+The CNN (MobileNetV2 with transfer learning, ml/train_skin_model.py) is trained once the labelled face
+dataset is collected. Until the model file exists this module produces the skin profile from:
   1. the questionnaire answers (main signal, weight 0.7), and
   2. three simple image measurements on the 224x224 face (weight 0.3):
        - shine      : share of bright, low-saturation pixels  -> oiliness signal
@@ -83,6 +83,6 @@ def analyze(answers: dict, face_bgr: np.ndarray | None) -> dict:
         "skin_type_confidence": type_conf,
         "concerns": concerns,
         "image_features": feats,
-        "method": ("questionnaire + image measurements (prototype; CNN in next phase)" if feats
+        "method": ("questionnaire + OpenCV image measurements" if feats
                    else "questionnaire only (no photo consent)"),
     }
